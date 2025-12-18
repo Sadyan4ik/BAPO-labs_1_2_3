@@ -1,0 +1,14 @@
+services:
+  web:
+    build: .
+    ports:
+      - "8000:8000"
+    environment:
+      - TYPE=${TYPE:-jsonip}
+      - DATA_DIR=/app/data
+    volumes:
+      - data_volume:/app/data
+    restart: unless-stopped
+
+volumes:
+  data_volume:
