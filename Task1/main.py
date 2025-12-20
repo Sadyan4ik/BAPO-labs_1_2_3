@@ -1,58 +1,44 @@
 import os
-import requests
 from fastapi import FastAPI
-from fastapi.responses import Response, HTMLResponse, JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse
 import uvicorn
+
+from services.ipapi import IpApiProvider
+from services.jsonip import JsonIpProvider
+from services.ip_provider import IPProvider
 
 app = FastAPI()
 
-API_TYPE = os.getenv("TYPE", "jsonip")  # ipapi | jsonip
+API_TYPE = os.getenv("TYPE", "jsonip")
 
-
-def get_ip_from_ipapi():
-    url = "http://ip-api.com/json/"
-    res = requests.get(url).json()
-    return res.get("query")
-
-
-def get_ip_from_jsonip():
-    url = "https://jsonip.com/"
-    res = requests.get(url).json()
-    return res.get("ip")
-
+PROVIDERS: dict[str, IPProvider] = {
+    "ipapi": IpApiProvider(),
+    "jsonip": JsonIpProvider(),
+}
 
 @app.get("/favicon.ico")
 def favicon():
-    return Response(status_code=204)
-
+    return HTMLResponse(status_code=204)
 
 @app.post("/set_type/{new_type}")
 def set_type(new_type: str):
     global API_TYPE
-    if new_type in ["ipapi", "jsonip"]:
+    if new_type in PROVIDERS:
         API_TYPE = new_type
         return {"status": "ok", "type": API_TYPE}
     return {"status": "error"}
 
-
 @app.get("/json")
 def get_ip_json():
     """Получить IP в формате JSON"""
-    if API_TYPE == "jsonip":
-        ip = get_ip_from_jsonip()
-    else:
-        ip = get_ip_from_ipapi()
-    
+    provider = PROVIDERS[API_TYPE]
+    ip = provider.get_ip()
     return JSONResponse(content={"myIP": ip})
-
 
 @app.get("/", response_class=HTMLResponse)
 def read_ip():
-    if API_TYPE == "jsonip":
-        ip = get_ip_from_jsonip()
-    else:
-        ip = get_ip_from_ipapi() # '10.20.30.40'
-
+    provider = PROVIDERS[API_TYPE]
+    ip = provider.get_ip()
     html = f"""
     <html>
     <head>

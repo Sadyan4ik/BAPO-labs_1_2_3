@@ -3,11 +3,29 @@
         deployment.yaml
         ingress.yaml
         service.yaml
-    main.py
-    requirements.txt
+
+    /grafana:
+
+        /provisioning:
+            # Настройка источника данных и дашборда
+            /dashboards:
+                dashboards.yml
+                fastapi-dashboard.json.json
+
+            /datasources:
+                datasources.yml
+
+    /services:
+        ip_provider.py
+        ipapi.py
+        jsonip.py
+        state.py
+
+    prometheus.yml
     Dockerfile
     docker-compose.yml
-    .env
+    main.py
+    requirements.txt
 
 (в корне)
 Сборка:
@@ -20,11 +38,12 @@
 
 (в k8s)
 Запуск:
-    kubectl apply -f deployment.yaml
-    kubectl apply -f service.yaml
-    minikube addons enable ingress
-    kubectl apply -f ingress.yaml
+    chmod +x deploy.sh
+    ./deploy.sh
 
-    kubectl port-forward service/ip-app-service 8888:80
+    открыть http://localhost:8888
+    открыть http://localhost:3000
+    открыть http://localhost:9090
 
-    http://localhost:8888
+Удаление подов:
+    kubectl delete pods --all

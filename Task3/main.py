@@ -1,9 +1,16 @@
 import os
 from pathlib import Path
-import requests
 from fastapi import FastAPI
-from fastapi.responses import Response, HTMLResponse, JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse, Response
 import uvicorn
+
+from services.ipapi import IpApiProvider
+from services.jsonip import JsonIpProvider
+from services.ip_provider import IPProvider
+
+from services.state import get_type, set_type
+from prometheus_client import Counter, Histogram, generate_latest
+import time
 
 app = FastAPI()
 
@@ -11,63 +18,60 @@ DATA_DIR = Path(os.getenv("DATA_DIR", "/app/data"))
 DATA_DIR.mkdir(parents=True, exist_ok=True)
 TYPE_FILE = DATA_DIR / "type.txt"
 
-DEFAULT_TYPE = os.getenv("TYPE", "jsonip")
+API_TYPE = os.getenv("TYPE", "jsonip")
 
-def read_type():
-    if TYPE_FILE.exists():
-        try:
-            return TYPE_FILE.read_text().strip()
-        except Exception:
-            return DEFAULT_TYPE
-    return DEFAULT_TYPE
+PROVIDERS: dict[str, IPProvider] = {
+    "ipapi": IpApiProvider(),
+    "jsonip": JsonIpProvider(),
+}
 
-def write_type(value: str):
-    try:
-        TYPE_FILE.write_text(value)
-    except Exception:
-        pass
+REQUEST_COUNT = Counter(
+    "http_requests_total",
+    "Total HTTP requests",
+    ["method", "endpoint"]
+)
 
-API_TYPE = read_type()
+REQUEST_LATENCY = Histogram(
+    "http_request_duration_seconds",
+    "HTTP request latency",
+    ["endpoint"]
+)
 
-def get_ip_from_ipapi():
-    url = "http://ip-api.com/json/"
-    res = requests.get(url, timeout=5).json()
-    return res.get("query")
+@app.middleware("http")
+async def metrics_middleware(request, call_next):
+    start = time.time()
+    response = await call_next(request)
+    REQUEST_COUNT.labels(request.method, request.url.path).inc()
+    REQUEST_LATENCY.labels(request.url.path).observe(time.time() - start)
+    return response
 
-def get_ip_from_jsonip():
-    url = "https://jsonip.com/"
-    res = requests.get(url, timeout=5).json()
-    return res.get("ip")
-
-@app.get("/json")
-def get_ip_json():
-    """Получить IP в формате JSON"""
-    if API_TYPE == "jsonip":
-        ip = get_ip_from_jsonip()
-    else:
-        ip = get_ip_from_ipapi()
-    
-    return JSONResponse(content={"myIP": ip})
+@app.get("/metrics")
+def metrics():
+    return Response(generate_latest(), media_type="text/plain")
 
 @app.get("/favicon.ico")
 def favicon():
     return Response(status_code=204)
 
 @app.post("/set_type/{new_type}")
-def set_type(new_type: str):
-    global API_TYPE
-    if new_type not in ["ipapi", "jsonip"]:
-        return {"status": "error", "reason": "invalid type"}
-    API_TYPE = new_type
-    write_type(new_type)
-    return {"status": "ok", "type": API_TYPE}
+def set_type_handler(new_type: str):
+    if new_type in PROVIDERS:
+        set_type(new_type)
+        return {"status": "ok", "type": new_type}
+    return {"status": "error"}
+
+
+@app.get("/json")
+def get_ip_json():
+    """Получить IP в формате JSON"""
+    provider = PROVIDERS[get_type(API_TYPE)]
+    ip = provider.get_ip()
+    return JSONResponse(content={"myIP": ip})
 
 @app.get("/", response_class=HTMLResponse)
 def read_ip():
-    if API_TYPE == "jsonip":
-        ip = get_ip_from_jsonip()
-    else:
-        ip = get_ip_from_ipapi() # '10.20.30.40'
+    provider = PROVIDERS[get_type(API_TYPE)]
+    ip = provider.get_ip()
     html = f"""
     <html>
     <head>
@@ -126,6 +130,20 @@ def read_ip():
             .json-link:hover {{
                 background: #218838;
             }}
+            .grafana-link {{
+                display: inline-block;
+                margin-top: 15px;
+                padding: 10px 20px;
+                background: #f05a28;
+                color: white;
+                text-decoration: none;
+                border-radius: 8px;
+                font-size: 16px;
+            }}
+
+            .grafana-link:hover {{
+                background: #ff7b4a;
+            }}
         </style>
         <script>
             function changeType(type) {{
@@ -147,7 +165,9 @@ def read_ip():
             <a href="/json" class="json-link" target="_blank">
                 Получить json-файл с IP
             </a>
-            
+            <a href="http://localhost:3000" target="_blank" class="grafana-link">
+                Открыть Grafana
+            </a>
             <p style="margin-top: 20px;">Текущий TYPE: <b>{API_TYPE}</b></p>
             
             <div>
