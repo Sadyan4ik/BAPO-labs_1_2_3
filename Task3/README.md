@@ -1,8 +1,17 @@
 Структура:
     /k8s:
-        deployment.yaml
+        fastapi-deployment.yaml
+        fastapi-service.yaml
         ingress.yaml
-        service.yaml
+        
+        redis-deployment.yaml
+        redis-service.yaml
+        
+        prometheus-deployment.yaml
+        prometheus-service.yaml
+        
+        grafana-deployment.yaml
+        grafana-service.yaml
 
     /grafana:
 
@@ -25,6 +34,7 @@
     Dockerfile
     docker-compose.yml
     main.py
+    deploy.sh
     requirements.txt
 
 (в корне)
